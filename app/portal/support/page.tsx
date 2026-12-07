@@ -7,7 +7,7 @@ export const metadata = { title: "Support" };
 
 export default async function Support() {
   const { user } = await requireUser("investor");
-  const cases = listSupportCases(user.id);
+  const cases = await listSupportCases(user.id);
   const label = (id: string) => SUPPORT_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
   return (

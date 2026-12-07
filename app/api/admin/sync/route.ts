@@ -10,7 +10,7 @@ export const POST = withAuth(
     const body = (await req.json().catch(() => ({}))) as { action?: unknown; failMode?: unknown };
     if (body.action === "run") {
       const jobs = await syncAll();
-      audit({ actorType: "admin", actorId: user.id, action: "admin.sync.run", targetType: "sync", targetId: null, outcome: "success" });
+      await audit({ actorType: "admin", actorId: user.id, action: "admin.sync.run", targetType: "sync", targetId: null, outcome: "success" });
       return json({ jobs: jobs.map((j) => ({ status: j.status, errorCode: j.errorCode, attempts: j.attempts })) });
     }
     if (body.action === "simulate") {
@@ -18,7 +18,7 @@ export const POST = withAuth(
       if (!mode) return error("INVALID", "Unknown failure mode", 400);
       mockControls.failMode = mode;
       mockControls.failuresRemaining = mode === "none" ? 0 : -1;
-      audit({ actorType: "admin", actorId: user.id, action: `admin.mock.${mode}`, targetType: "provider", targetId: "MOCK", outcome: "success" });
+      await audit({ actorType: "admin", actorId: user.id, action: `admin.mock.${mode}`, targetType: "provider", targetId: "MOCK", outcome: "success" });
       return json({ failMode: mode });
     }
     return error("INVALID", "Unknown action", 400);

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AI_MODEL, BRAND_NAME, aiEnabled } from "../config";
-import { db, newId } from "../db/store";
+import { newId } from "../db/client";
+import { deleteConversation, getConversation, saveConversation } from "../db/repo";
 import { TOOL_DEFINITIONS, executeTool, type SupportDraft } from "./tools";
 import { offlineReply } from "./fallback";
 
@@ -47,8 +48,7 @@ export async function chat(userId: string, sessionId: string, message: string): 
     return { reply: r, supportDraft, mode: "offline", toolsUsed };
   }
 
-  const store = db();
-  let history = (store.conversations.get(sessionId) as Anthropic.Beta.BetaMessageParam[] | undefined) ?? [];
+  let history = (await getConversation(sessionId)) as Anthropic.Beta.BetaMessageParam[];
   // Start a fresh conversation instead of trimming old turns out of the middle.
   if (history.length > MAX_HISTORY) history = [];
   const turnStart = history.length;
@@ -70,7 +70,7 @@ export async function chat(userId: string, sessionId: string, message: string): 
       history.push({ role: "assistant", content: response.content });
 
       if (response.stop_reason === "refusal") {
-        store.conversations.set(sessionId, history);
+        await saveConversation(sessionId, history);
         return {
           reply: "I can't help with that request here. For anything about your account, I can raise a support request for our team.",
           supportDraft,
@@ -81,7 +81,7 @@ export async function chat(userId: string, sessionId: string, message: string): 
 
       const toolUses = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (response.stop_reason !== "tool_use" || toolUses.length === 0 || round === MAX_TOOL_ROUNDS) {
-        store.conversations.set(sessionId, history);
+        await saveConversation(sessionId, history);
         const text = response.content
           .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
           .map((b) => b.text)
@@ -104,7 +104,7 @@ export async function chat(userId: string, sessionId: string, message: string): 
   } catch (e) {
     // Drop the incomplete turn so the stored conversation stays consistent.
     history.length = turnStart;
-    store.conversations.set(sessionId, history);
+    await saveConversation(sessionId, history).catch(() => {});
     if (e instanceof Anthropic.RateLimitError) {
       return { reply: "The assistant is busy right now. Please try again in a minute.", supportDraft: null, mode: "claude", toolsUsed };
     }
@@ -122,6 +122,6 @@ export async function chat(userId: string, sessionId: string, message: string): 
   }
 }
 
-export function resetConversation(sessionId: string) {
-  db().conversations.delete(sessionId);
+export async function resetConversation(sessionId: string) {
+  await deleteConversation(sessionId);
 }

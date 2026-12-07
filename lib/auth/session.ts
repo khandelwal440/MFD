@@ -1,10 +1,23 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { db, newId } from "../db/store";
+import { newId } from "../db/client";
+import {
+  claimPendingLoginAttempt,
+  createSession,
+  deletePendingLogin,
+  findUserByLogin,
+  getSession,
+  getUser,
+  replacePendingLogin,
+  revokeSession,
+  touchSession,
+} from "../db/repo";
 import type { User } from "../db/types";
 import { OTP_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS, sessionSecret } from "../config";
 import { sha256, verifyPassword } from "./password";
 import { audit } from "../audit";
+
+const MAX_OTP_ATTEMPTS = 5;
 
 function sign(value: string): string {
   const mac = createHmac("sha256", sessionSecret()).update(value).digest("base64url");
@@ -23,48 +36,46 @@ function unsign(token: string): string | null {
 
 // Step 1: password check. On success returns a pending-login id; the OTP is
 // delivered out of band (SMS/email in production; console + dev response here).
-export function startLogin(loginSubject: string, password: string): { pendingId: string; devOtp?: string } | null {
-  const store = db();
-  const user = store.users.find((u) => u.loginSubject.toLowerCase() === loginSubject.trim().toLowerCase());
+export async function startLogin(loginSubject: string, password: string): Promise<{ pendingId: string; devOtp?: string } | null> {
+  const user = await findUserByLogin(loginSubject);
   if (!user || user.status !== "active" || !verifyPassword(password, user.passwordHash)) {
-    audit({ actorType: "anonymous", actorId: null, action: "login.password", targetType: "user", targetId: null, outcome: "denied" });
+    await audit({ actorType: "anonymous", actorId: null, action: "login.password", targetType: "user", targetId: null, outcome: "denied" });
     return null;
   }
   const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const pending = { id: newId(), userId: user.id, otpHash: sha256(otp), expiresAt: Date.now() + OTP_TTL_MS, attempts: 0 };
-  store.pendingLogins = store.pendingLogins.filter((p) => p.userId !== user.id && p.expiresAt > Date.now());
-  store.pendingLogins.push(pending);
-  audit({ actorType: "user", actorId: user.id, action: "login.password", targetType: "user", targetId: user.id, outcome: "success" });
+  const pendingId = newId();
+  await replacePendingLogin({ id: pendingId, userId: user.id, otpHash: sha256(otp), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
+  await audit({ actorType: "user", actorId: user.id, action: "login.password", targetType: "user", targetId: user.id, outcome: "success" });
   if (process.env.NODE_ENV !== "production") {
     console.log(`[dev] OTP for ${user.loginSubject}: ${otp}`);
-    return { pendingId: pending.id, devOtp: otp };
+    return { pendingId, devOtp: otp };
   }
-  return { pendingId: pending.id };
+  return { pendingId };
 }
 
 // Step 2: OTP check. Creates the session and sets the cookie.
 export async function completeLogin(pendingId: string, otp: string): Promise<User | null> {
-  const store = db();
-  const pending = store.pendingLogins.find((p) => p.id === pendingId);
-  if (!pending || pending.expiresAt < Date.now() || pending.attempts >= 5) return null;
-  pending.attempts++;
+  if (!/^[0-9a-f-]{36}$/i.test(pendingId)) return null;
+  const pending = await claimPendingLoginAttempt(pendingId, MAX_OTP_ATTEMPTS);
+  if (!pending) return null;
   if (sha256(otp.trim()) !== pending.otpHash) {
-    audit({ actorType: "user", actorId: pending.userId, action: "login.otp", targetType: "user", targetId: pending.userId, outcome: "denied" });
+    await audit({ actorType: "user", actorId: pending.userId, action: "login.otp", targetType: "user", targetId: pending.userId, outcome: "denied" });
     return null;
   }
-  store.pendingLogins = store.pendingLogins.filter((p) => p.id !== pendingId);
-  const user = store.users.find((u) => u.id === pending.userId)!;
-  const session = { id: newId(), userId: user.id, createdAt: Date.now(), lastSeenAt: Date.now(), revokedAt: null };
-  store.sessions.push(session);
+  await deletePendingLogin(pendingId);
+  const user = await getUser(pending.userId);
+  if (!user || user.status !== "active") return null;
+  const sessionId = newId();
+  await createSession(sessionId, user.id);
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, sign(session.id), {
+  jar.set(SESSION_COOKIE, sign(sessionId), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 8 * 60 * 60,
   });
-  audit({ actorType: "user", actorId: user.id, action: "login.otp", targetType: "session", targetId: session.id, outcome: "success" });
+  await audit({ actorType: "user", actorId: user.id, action: "login.otp", targetType: "session", targetId: sessionId, outcome: "success" });
   return user;
 }
 
@@ -80,13 +91,12 @@ export async function getAuth(): Promise<AuthContext | null> {
   const raw = jar.get(SESSION_COOKIE)?.value;
   if (!raw) return null;
   const sessionId = unsign(raw);
-  if (!sessionId) return null;
-  const store = db();
-  const session = store.sessions.find((s) => s.id === sessionId);
-  if (!session || session.revokedAt || Date.now() - session.lastSeenAt > SESSION_TTL_MS) return null;
-  const user = store.users.find((u) => u.id === session.userId);
+  if (!sessionId || !/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+  const session = await getSession(sessionId);
+  if (!session || session.revokedAt || Date.now() - Date.parse(session.lastSeenAt) > SESSION_TTL_MS) return null;
+  const user = await getUser(session.userId);
   if (!user || user.status !== "active") return null;
-  session.lastSeenAt = Date.now();
+  await touchSession(sessionId);
   return { user, sessionId };
 }
 
@@ -94,10 +104,8 @@ export async function logout() {
   const auth = await getAuth();
   const jar = await cookies();
   if (auth) {
-    const s = db().sessions.find((x) => x.id === auth.sessionId);
-    if (s) s.revokedAt = Date.now();
-    db().conversations.delete(auth.sessionId);
-    audit({ actorType: "user", actorId: auth.user.id, action: "logout", targetType: "session", targetId: auth.sessionId, outcome: "success" });
+    await revokeSession(auth.sessionId);
+    await audit({ actorType: "user", actorId: auth.user.id, action: "logout", targetType: "session", targetId: auth.sessionId, outcome: "success" });
   }
   jar.delete(SESSION_COOKIE);
 }
