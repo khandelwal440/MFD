@@ -1,4 +1,4 @@
-import { db } from "../db/store";
+import { hasActiveConsent, listHoldings, listSips, listTransactions, listVerifiedAccounts } from "../db/repo";
 import type { InvestorAccount, SchemeCategory, TxnType } from "../db/types";
 import { STALE_AFTER_MS } from "../config";
 import { ensureFresh, lastJob } from "../sync/worker";
@@ -15,11 +15,9 @@ export class AccessError extends Error {
   }
 }
 
-function accountsFor(userId: string, purpose: "portfolio_display" | "ai_assistant" = "portfolio_display"): InvestorAccount[] {
-  const store = db();
-  const consent = store.consents.find((c) => c.userId === userId && c.purpose === purpose && !c.withdrawnAt);
-  if (!consent) throw new AccessError("CONSENT_REQUIRED");
-  const accounts = store.investorAccounts.filter((a) => a.userId === userId && a.status === "verified");
+async function accountsFor(userId: string, purpose: "portfolio_display" | "ai_assistant" = "portfolio_display"): Promise<InvestorAccount[]> {
+  if (!(await hasActiveConsent(userId, purpose))) throw new AccessError("CONSENT_REQUIRED");
+  const accounts = await listVerifiedAccounts(userId);
   if (accounts.length === 0) throw new AccessError("NO_LINKED_ACCOUNT");
   return accounts;
 }
@@ -34,13 +32,13 @@ export interface Freshness {
   sources: string[];
 }
 
-function freshnessFor(accounts: InvestorAccount[]): Freshness {
+async function freshnessFor(accounts: InvestorAccount[]): Promise<Freshness> {
   let status: FreshnessStatus = "fresh";
   let asOf: string | null = null;
   let lastAttemptAt: string | null = null;
   for (const a of accounts) {
-    const ok = lastJob(a.id, "success");
-    const latest = lastJob(a.id);
+    const ok = await lastJob(a.id, "success");
+    const latest = await lastJob(a.id);
     if (latest?.completedAt && (!lastAttemptAt || latest.completedAt > lastAttemptAt)) lastAttemptAt = latest.completedAt;
     if (!ok) {
       status = "unavailable";
@@ -61,17 +59,11 @@ function freshnessFor(accounts: InvestorAccount[]): Freshness {
 }
 
 async function load(userId: string, purpose?: "portfolio_display" | "ai_assistant") {
-  const accounts = accountsFor(userId, purpose);
+  const accounts = await accountsFor(userId, purpose);
   await ensureFresh(accounts);
-  const ids = new Set(accounts.map((a) => a.id));
-  const store = db();
-  return {
-    accounts,
-    holdings: store.holdings.filter((h) => ids.has(h.accountId)),
-    transactions: store.transactions.filter((t) => ids.has(t.accountId)),
-    sips: store.sipMandates.filter((s) => ids.has(s.accountId)),
-    freshness: freshnessFor(accounts),
-  };
+  const ids = accounts.map((a) => a.id);
+  const [holdings, transactions, sips, freshness] = await Promise.all([listHoldings(ids), listTransactions(ids), listSips(ids), freshnessFor(accounts)]);
+  return { accounts, holdings, transactions, sips, freshness };
 }
 
 export interface PortfolioSummary {
@@ -205,6 +197,5 @@ export async function getSips(userId: string, purpose?: "portfolio_display" | "a
 }
 
 export async function getSyncStatus(userId: string) {
-  const accounts = accountsFor(userId);
-  return freshnessFor(accounts);
+  return freshnessFor(await accountsFor(userId));
 }

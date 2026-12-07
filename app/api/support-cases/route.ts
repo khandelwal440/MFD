@@ -2,7 +2,7 @@ import { error, json, withAuth } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
 import { createSupportCase, listSupportCases, validateSupportInput } from "@/lib/services/support";
 
-export const GET = withAuth(async ({ user }) => json({ cases: listSupportCases(user.id) }));
+export const GET = withAuth(async ({ user }) => json({ cases: await listSupportCases(user.id) }));
 
 export const POST = withAuth(
   async ({ user }, req) => {
@@ -10,7 +10,7 @@ export const POST = withAuth(
     const body = (await req.json().catch(() => ({}))) as { category?: unknown; description?: unknown; source?: unknown };
     const v = validateSupportInput(body);
     if (!v.ok) return error("INVALID", v.message, 400);
-    const c = createSupportCase(user.id, v.category, v.description, body.source === "assistant" ? "assistant" : "portal");
+    const c = await createSupportCase(user.id, v.category, v.description, body.source === "assistant" ? "assistant" : "portal");
     return json({ reference: c.reference, status: c.status }, 201);
   },
   { mutating: true },

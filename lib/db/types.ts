@@ -1,4 +1,4 @@
-// Entities mirror lib/db/schema.sql (blueprint section 5).
+// Entities mirror the tables in lib/db/migrations.ts (blueprint section 5).
 
 export type Role = "investor" | "admin";
 export type ProviderId = "MOCK" | "KFINTECH" | "CAMS" | "NSE" | "BSE";
@@ -138,15 +138,15 @@ export interface ContactLead {
 export interface Session {
   id: string;
   userId: string;
-  createdAt: number;
-  lastSeenAt: number;
-  revokedAt: number | null;
+  createdAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
 }
 
 export interface PendingLogin {
   id: string;
   userId: string;
   otpHash: string;
-  expiresAt: number;
+  expiresAt: string;
   attempts: number;
 }

@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
-import { db, newId } from "../db/store";
+import { newId } from "../db/client";
+import { insertSupportCase, listSupportCases as listCases } from "../db/repo";
 import type { SupportCase, SupportCategory } from "../db/types";
 import { audit } from "../audit";
 
@@ -33,7 +34,7 @@ export function validateSupportInput(input: { category?: unknown; description?: 
   return { ok: true, category, description };
 }
 
-export function createSupportCase(userId: string, category: SupportCategory, description: string, source: SupportCase["source"]): SupportCase {
+export async function createSupportCase(userId: string, category: SupportCategory, description: string, source: SupportCase["source"]): Promise<SupportCase> {
   const c: SupportCase = {
     id: newId(),
     reference: `SR-${new Date().getFullYear()}-${String(randomInt(0, 1_000_000)).padStart(6, "0")}`,
@@ -45,14 +46,11 @@ export function createSupportCase(userId: string, category: SupportCategory, des
     createdAt: new Date().toISOString(),
     source,
   };
-  db().supportCases.push(c);
-  audit({ actorType: "user", actorId: userId, action: "support_case.create", targetType: "support_case", targetId: c.id, outcome: "success" });
+  await insertSupportCase(c);
+  await audit({ actorType: "user", actorId: userId, action: "support_case.create", targetType: "support_case", targetId: c.id, outcome: "success" });
   return c;
 }
 
-export function listSupportCases(userId: string) {
-  return db()
-    .supportCases.filter((c) => c.userId === userId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-    .map(({ reference, category, description, status, createdAt, source }) => ({ reference, category, description, status, createdAt, source }));
+export async function listSupportCases(userId: string) {
+  return (await listCases(userId)).map(({ reference, category, description, status, createdAt, source }) => ({ reference, category, description, status, createdAt, source }));
 }

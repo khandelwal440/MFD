@@ -16,7 +16,7 @@ export const POST = withAuth(
 
 export const DELETE = withAuth(
   async ({ sessionId }) => {
-    resetConversation(sessionId);
+    await resetConversation(sessionId);
     return json({ ok: true });
   },
   { mutating: true },

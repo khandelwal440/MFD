@@ -18,6 +18,28 @@ npm run typecheck
 npm run build
 ```
 
+### Database (PostgreSQL)
+
+All data (users, sessions, holdings, transactions, SIPs, sync jobs, support cases, enquiries, audit trail, assistant conversations) is stored in PostgreSQL.
+
+- **No setup needed for development.** If `DATABASE_URL` is unset, the app runs an embedded PostgreSQL ([PGlite](https://pglite.dev)) and stores it in `.data/pglite`, which is gitignored. Delete that folder to start fresh.
+- **Your own PostgreSQL** (local, or hosted such as Neon, Supabase or RDS): create a database and user, then set `DATABASE_URL` in `.env.local`:
+
+  ```sql
+  -- in psql as a superuser
+  CREATE USER mfp_app WITH PASSWORD 'choose-a-strong-password';
+  CREATE DATABASE mfp OWNER mfp_app;
+  ```
+
+  ```bash
+  DATABASE_URL=postgresql://mfp_app:<password>@localhost:5432/mfp
+  # hosted databases usually need: DATABASE_SSL=true
+  ```
+
+- **Migrations** live in `lib/db/migrations.ts` and run automatically on first connection. Applied migrations are recorded in `schema_migrations`. To change the schema, append a new migration; never edit an applied one.
+- **Demo data** is seeded only into an empty database, and never in production unless `SEED_DEMO_DATA=true`. Set `SEED_DEMO_DATA=false` to skip it.
+- The admin screen shows which database is in use.
+
 ### Demo logins (development only)
 
 | Role | Email | Password |
@@ -40,7 +62,7 @@ After the password step you need a 6-digit code. In development it's shown on th
 | Public website (§1) | `app/(public)/*`: home, services, how it works, about, FAQs, contact (enquiry form), disclosures, privacy/consent |
 | Auth (§4, §7) | `lib/auth/*`: scrypt passwords, OTP step, HMAC-signed HttpOnly/SameSite cookie, 30-min idle expiry, revocation on logout, rate limits |
 | Account ownership (§2, §7) | `lib/services/portfolio.ts`: every query starts from the session user's verified accounts plus consent. No endpoint or tool accepts an account/investor id |
-| Data model (§5) | `lib/db/types.ts`, `lib/db/schema.sql` (PostgreSQL DDL); `lib/db/store.ts` is an in-memory stand-in |
+| Data model (§5) | `lib/db/migrations.ts` (PostgreSQL schema), `lib/db/client.ts` (pg pool or embedded PGlite), `lib/db/repo.ts` (all SQL, parameterised), `lib/db/types.ts` |
 | Calculation rules (§5) | `lib/services/calculations.ts`: provider value or units × NAV, net invested, gain/loss, XIRR (bisection) |
 | Provider adapters (§8) | `lib/providers/*`: `MutualFundProvider` interface, internal error codes, registry |
 | Sync worker (§4, §8) | `lib/sync/worker.ts`: bounded exponential backoff with jitter (transient errors only), idempotent upserts keyed on provider refs, folio masking, stale-while-revalidate |
@@ -53,7 +75,7 @@ After the password step you need a 6-digit code. In development it's shown on th
 
 ## Before going live
 
-1. **Database**: replace `lib/db/store.ts` with PostgreSQL repositories using `schema.sql` (the in-memory store resets on restart and only works on a single instance). Move rate limiting to Redis or similar.
+1. **Database**: point `DATABASE_URL` at a managed PostgreSQL with backups and TLS (`DATABASE_SSL=true`), and set `SEED_DEMO_DATA=false`. Rate limiting is still in memory per process, so move it to Redis or similar before running more than one instance.
 2. **Worker**: run `syncAll()` from a separate scheduled process or queue consumer instead of on page reads.
 3. **Provider**: implement one approved adapter (start with the consolidated-data path from provider discovery) against official UAT, then reconcile figures against provider statements.
 4. **OTP delivery and account linking**: real SMS/email OTP, and a verified folio-to-login linking flow with recorded consent.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "../auth/password";
-import type { Store } from "./store";
+import type { Db } from "./client";
 
 // Local demo accounts only. These are test credentials for the development
 // build; replace with real onboarding before any provider data is connected.
@@ -10,39 +10,34 @@ export const DEMO_USERS = [
   { loginSubject: "admin@example.test", password: "Admin@123", displayName: "Operations Admin", role: "admin", providerRef: null },
 ] as const;
 
-export function seedUsers(s: Store) {
-  const now = new Date().toISOString();
-  for (const u of DEMO_USERS) {
-    const userId = randomUUID();
-    s.users.push({
-      id: userId,
-      loginSubject: u.loginSubject,
-      displayName: u.displayName,
-      role: u.role,
-      passwordHash: hashPassword(u.password),
-      status: "active",
-      createdAt: now,
-    });
-    if (u.providerRef) {
-      s.investorAccounts.push({
-        id: randomUUID(),
+// Inserts the demo users once, into an empty users table.
+export async function seedDemoData(db: Db) {
+  const [{ count }] = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM users`);
+  if (count > 0) return;
+  await db.tx(async (q) => {
+    for (const u of DEMO_USERS) {
+      const userId = randomUUID();
+      await q.query(`INSERT INTO users (id, login_subject, display_name, role, password_hash) VALUES ($1, $2, $3, $4, $5)`, [
         userId,
-        provider: "MOCK",
-        providerInvestorRef: u.providerRef,
-        verifiedAt: now,
-        status: "verified",
-      });
+        u.loginSubject,
+        u.displayName,
+        u.role,
+        hashPassword(u.password),
+      ]);
+      if (!u.providerRef) continue;
+      await q.query(
+        `INSERT INTO investor_accounts (id, user_id, provider, provider_investor_ref, verified_at, status) VALUES ($1, $2, 'MOCK', $3, now(), 'verified')`,
+        [randomUUID(), userId, u.providerRef],
+      );
       for (const purpose of ["portfolio_display", "ai_assistant"] as const) {
-        s.consents.push({
-          id: randomUUID(),
+        await q.query(`INSERT INTO consents (id, user_id, purpose, scope, policy_version, granted_at) VALUES ($1, $2, $3, $4, '2026-10', now())`, [
+          randomUUID(),
           userId,
           purpose,
-          scope: purpose === "portfolio_display" ? "holdings,transactions,sips" : "portfolio_summary,holdings,transactions,sips",
-          policyVersion: "2026-10",
-          grantedAt: now,
-          withdrawnAt: null,
-        });
+          purpose === "portfolio_display" ? "holdings,transactions,sips" : "portfolio_summary,holdings,transactions,sips",
+        ]);
       }
     }
-  }
+  });
+  console.log("[db] seeded demo users");
 }

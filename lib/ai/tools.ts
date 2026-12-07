@@ -150,10 +150,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
         break;
       }
     }
-    audit({ actorType: "user", actorId: ctx.userId, action: `ai.tool.${name}`, targetType: "tool", targetId: name, outcome: "success", requestId: ctx.requestId });
+    await audit({ actorType: "user", actorId: ctx.userId, action: `ai.tool.${name}`, targetType: "tool", targetId: name, outcome: "success", requestId: ctx.requestId });
     return { ok: true, data };
   } catch (e) {
-    audit({ actorType: "user", actorId: ctx.userId, action: `ai.tool.${name}`, targetType: "tool", targetId: name, outcome: "failure", requestId: ctx.requestId });
+    await audit({ actorType: "user", actorId: ctx.userId, action: `ai.tool.${name}`, targetType: "tool", targetId: name, outcome: "failure", requestId: ctx.requestId });
     if (e instanceof AccessError) {
       return {
         ok: false,

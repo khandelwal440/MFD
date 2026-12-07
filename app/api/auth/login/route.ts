@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   if (typeof body.email !== "string" || typeof body.password !== "string" || body.email.length > 200 || body.password.length > 200) {
     return error("INVALID", "Enter your email and password.", 400);
   }
-  const result = startLogin(body.email, body.password);
+  const result = await startLogin(body.email, body.password);
   // Same message for unknown user and wrong password.
   if (!result) return error("INVALID_CREDENTIALS", "Email or password is incorrect.", 401);
   return json(result);

@@ -1,4 +1,5 @@
-import { db, newId } from "@/lib/db/store";
+import { newId } from "@/lib/db/client";
+import { insertLead } from "@/lib/db/repo";
 import type { ContactLead } from "@/lib/db/types";
 import { error, json, sameOrigin } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
@@ -18,6 +19,6 @@ export async function POST(req: Request) {
   if (name.length < 2 || contact.length < 5 || !topic) return error("INVALID", "Please fill in your name, contact and topic.", 400);
   if (b.consent !== true) return error("INVALID", "Please agree to be contacted.", 400);
   const now = new Date().toISOString();
-  db().leads.push({ id: newId(), name, contact, topic, message, consentAt: now, createdAt: now });
+  await insertLead({ id: newId(), name, contact, topic, message, consentAt: now, createdAt: now });
   return json({ ok: true }, 201);
 }

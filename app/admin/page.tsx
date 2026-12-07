@@ -1,8 +1,8 @@
 import { requireUser } from "@/lib/auth/guard";
-import { db } from "@/lib/db/store";
+import { countFailedSyncsSince, lastJob, listAllAccounts, listAudit, listLeads, listSupportCases, listSyncJobs, listUserNames } from "@/lib/db/repo";
+import { getDb } from "@/lib/db/client";
 import { listProviders } from "@/lib/providers/registry";
 import { mockControls } from "@/lib/providers/mock";
-import { lastJob } from "@/lib/sync/worker";
 import { SUPPORT_CATEGORIES } from "@/lib/services/support";
 import { aiEnabled, AI_MODEL } from "@/lib/config";
 import { dateTimeLabel } from "@/lib/format";
@@ -13,15 +13,21 @@ export const metadata = { title: "Operations" };
 
 export default async function AdminHome() {
   const { user } = await requireUser("admin");
-  audit({ actorType: "admin", actorId: user.id, action: "admin.view.dashboard", targetType: null, targetId: null, outcome: "success" });
-  const store = db();
-  const accounts = store.investorAccounts;
-  const userName = (id: string) => store.users.find((u) => u.id === id)?.displayName ?? "—";
-  const jobs = [...store.syncJobs].reverse().slice(0, 15);
-  const cases = [...store.supportCases].reverse();
-  const leads = [...store.leads].reverse();
-  const events = [...store.auditEvents].reverse().slice(0, 25);
-  const failed24h = store.syncJobs.filter((j) => j.status === "failed" && Date.now() - Date.parse(j.startedAt) < 86_400_000).length;
+  await audit({ actorType: "admin", actorId: user.id, action: "admin.view.dashboard", targetType: null, targetId: null, outcome: "success" });
+  const [accounts, names, jobs, cases, leads, events, failed24h, db] = await Promise.all([
+    listAllAccounts(),
+    listUserNames(),
+    listSyncJobs(15),
+    listSupportCases(),
+    listLeads(50),
+    listAudit(25),
+    countFailedSyncsSince(new Date(Date.now() - 86_400_000)),
+    getDb(),
+  ]);
+  const userName = (id: string) => names.get(id) ?? "—";
+  const accountJobs = new Map(
+    await Promise.all(accounts.map(async (a) => [a.id, { ok: await lastJob(a.id, "success"), latest: await lastJob(a.id) }] as const)),
+  );
 
   return (
     <>
@@ -42,6 +48,12 @@ export default async function AdminHome() {
         <div className="card stat">
           <div className="label">Failed syncs (24h)</div>
           <div className={`value ${failed24h ? "neg" : ""}`}>{failed24h}</div>
+        </div>
+        <div className="card stat">
+          <div className="label">Database</div>
+          <div className="value" style={{ fontSize: "1.05rem", marginTop: 10 }}>
+            {db.driver === "postgres" ? "PostgreSQL (DATABASE_URL)" : "Embedded PostgreSQL (dev)"}
+          </div>
         </div>
         <div className="card stat">
           <div className="label">Assistant</div>
@@ -90,8 +102,7 @@ export default async function AdminHome() {
             </thead>
             <tbody>
               {accounts.map((a) => {
-                const ok = lastJob(a.id, "success");
-                const latest = lastJob(a.id);
+                const { ok, latest } = accountJobs.get(a.id)!;
                 return (
                   <tr key={a.id}>
                     <td>{userName(a.userId)}</td>
