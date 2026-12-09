@@ -75,7 +75,7 @@ export default function LoginForm() {
             {busy ? "Checking…" : "Continue"}
           </button>
           <p className="hint" style={{ marginTop: 14 }}>
-            No login yet? <a href="/contact">Request portal access</a>.
+            New investor? <a href="/signup">Create an account</a>
           </p>
         </form>
       ) : (

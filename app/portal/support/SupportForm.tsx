@@ -3,7 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export default function SupportForm({ categories }: { categories: { id: string; label: string }[] }) {
+export default function SupportForm({
+  categories,
+  defaultCategory,
+  defaultDescription,
+}: {
+  categories: { id: string; label: string }[];
+  defaultCategory?: string;
+  defaultDescription?: string;
+}) {
   const router = useRouter();
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -43,7 +51,7 @@ export default function SupportForm({ categories }: { categories: { id: string; 
       )}
       <div className="field">
         <label htmlFor="category">Topic</label>
-        <select id="category" name="category" defaultValue={categories[0].id}>
+        <select id="category" name="category" defaultValue={defaultCategory ?? categories[0].id}>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
@@ -53,7 +61,7 @@ export default function SupportForm({ categories }: { categories: { id: string; 
       </div>
       <div className="field">
         <label htmlFor="description">Describe the issue</label>
-        <textarea id="description" name="description" rows={5} required minLength={10} maxLength={1000} />
+        <textarea id="description" name="description" rows={5} required minLength={10} maxLength={1000} defaultValue={defaultDescription} />
         <div className="hint">Please don&apos;t include PAN, bank or full folio numbers — we&apos;ll remove them automatically.</div>
       </div>
       <button className="btn btn-primary" disabled={busy}>

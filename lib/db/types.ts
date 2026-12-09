@@ -9,7 +9,8 @@ export interface User {
   displayName: string;
   role: Role;
   passwordHash: string;
-  status: "active" | "locked";
+  status: "pending_verification" | "active" | "locked";
+  mobile: string | null;
   createdAt: string;
 }
 
@@ -111,6 +112,7 @@ export type SupportCategory =
   | "sip_mandate"
   | "statement_request"
   | "account_access"
+  | "account_linking"
   | "other";
 
 export interface AuditEvent {

@@ -159,4 +159,14 @@ CREATE TABLE conversations (
 );
 `,
   },
+  {
+    // Investor self-signup: accounts start unverified until the emailed code is entered.
+    id: "002_investor_signup",
+    sql: `
+ALTER TABLE users ADD COLUMN mobile text;
+ALTER TABLE users ADD COLUMN email_verified_at timestamptz;
+UPDATE users SET email_verified_at = created_at WHERE status = 'active';
+ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('pending_verification', 'active', 'locked'));
+`,
+  },
 ];

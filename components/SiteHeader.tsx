@@ -38,6 +38,9 @@ export default function SiteHeader() {
               {l.label}
             </Link>
           ))}
+          <Link href="/signup" onClick={() => setOpen(false)}>
+            Sign up
+          </Link>
           <Link href="/login" className="btn btn-primary btn-sm" style={{ color: "#fff" }}>
             Investor login
           </Link>

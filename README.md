@@ -48,7 +48,22 @@ All data (users, sessions, holdings, transactions, SIPs, sync jobs, support case
 | Investor | `rahul@example.test` | `Investor@123` |
 | Admin | `admin@example.test` | `Admin@123` |
 
-After the password step you need a 6-digit code. In development it's shown on the login screen and printed in the server console. In production it isn't returned. Wire `startLogin` in `lib/auth/session.ts` to an SMS/email provider.
+After the password step you need a 6-digit code. In development it's shown on the login screen and printed in the server console. In production it isn't returned. Wire `issueOtp` in `lib/auth/session.ts` to an SMS/email provider.
+
+### Investor sign-up
+
+New investors register at `/signup` with their name, email, mobile and password, and accept the terms and data-use consent.
+
+1. The account is saved as `pending_verification`, with a scrypt-hashed password and consent records.
+2. A 6-digit code is issued. The account becomes `active` only after the code is entered, which proves the email is theirs. Until then, password login is refused.
+3. A new investor has no linked folios, so the portal shows a "link your investments" screen. That screen opens a pre-filled **Link my mutual fund folios** support request.
+
+Other rules:
+- Signing up again with an unverified email updates that pending account instead of creating a duplicate.
+- A verified email can't be registered twice, in any letter case.
+- Sign-ups are rate-limited to 5 per hour per IP address.
+
+Code: `lib/auth/signup.ts` (validation), `startSignup` in `lib/auth/session.ts`, `app/api/auth/signup`, `app/(public)/signup`, and migration `002_investor_signup`.
 
 ### AI assistant
 

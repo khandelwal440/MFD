@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getDb, type Queryable } from "./client";
 import type {
   AuditEvent,
@@ -34,8 +35,72 @@ const toUser = (r: Row): User => ({
   role: r.role as User["role"],
   passwordHash: r.password_hash as string,
   status: r.status as User["status"],
+  mobile: (r.mobile as string | null) ?? null,
   createdAt: iso(r.created_at),
 });
+
+export const CONSENT_POLICY_VERSION = "2026-10";
+const SIGNUP_CONSENTS = [
+  { purpose: "portfolio_display", scope: "holdings,transactions,sips" },
+  { purpose: "ai_assistant", scope: "portfolio_summary,holdings,transactions,sips" },
+] as const;
+
+// Creates an unverified investor, or refreshes the details of one that never
+// finished verifying. Returns null if the email already belongs to a real account.
+export async function upsertPendingInvestor(u: {
+  id: string;
+  email: string;
+  displayName: string;
+  mobile: string;
+  passwordHash: string;
+}): Promise<{ userId: string } | null> {
+  try {
+    return await (await getDb()).tx(async (t) => {
+      const [existing] = await t.query<{ id: string; status: string }>(
+        `SELECT id, status FROM users WHERE lower(login_subject) = lower($1) FOR UPDATE`,
+        [u.email],
+      );
+      if (existing && existing.status !== "pending_verification") return null;
+      let userId = u.id;
+      if (existing) {
+        userId = existing.id;
+        await t.query(`UPDATE users SET display_name = $2, mobile = $3, password_hash = $4 WHERE id = $1`, [
+          userId,
+          u.displayName,
+          u.mobile,
+          u.passwordHash,
+        ]);
+        await t.query(`DELETE FROM consents WHERE user_id = $1`, [userId]);
+      } else {
+        await t.query(
+          `INSERT INTO users (id, login_subject, display_name, role, password_hash, status, mobile)
+           VALUES ($1, $2, $3, 'investor', $4, 'pending_verification', $5)`,
+          [userId, u.email, u.displayName, u.passwordHash, u.mobile],
+        );
+      }
+      // The signup form requires agreeing to these before the account is created.
+      for (const c of SIGNUP_CONSENTS) {
+        await t.query(
+          `INSERT INTO consents (id, user_id, purpose, scope, policy_version, granted_at) VALUES ($1, $2, $3, $4, $5, now())`,
+          [randomUUID(), userId, c.purpose, c.scope, CONSENT_POLICY_VERSION],
+        );
+      }
+      return { userId };
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return null; // same email signed up concurrently
+    throw e;
+  }
+}
+
+// Marks the email as verified once the emailed code has been entered.
+export async function activatePendingUser(id: string): Promise<boolean> {
+  const rows = await q(
+    `UPDATE users SET status = 'active', email_verified_at = now() WHERE id = $1 AND status = 'pending_verification' RETURNING id`,
+    [id],
+  );
+  return rows.length > 0;
+}
 
 export async function findUserByLogin(loginSubject: string): Promise<User | null> {
   const [r] = await q(`SELECT * FROM users WHERE lower(login_subject) = lower($1)`, [loginSubject.trim()]);

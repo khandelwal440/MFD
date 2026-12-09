@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { newId } from "../db/client";
 import {
+  activatePendingUser,
   claimPendingLoginAttempt,
   createSession,
   deletePendingLogin,
@@ -11,10 +12,12 @@ import {
   replacePendingLogin,
   revokeSession,
   touchSession,
+  upsertPendingInvestor,
 } from "../db/repo";
 import type { User } from "../db/types";
 import { OTP_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS, sessionSecret } from "../config";
-import { sha256, verifyPassword } from "./password";
+import { hashPassword, sha256, verifyPassword } from "./password";
+import type { SignupInput } from "./signup";
 import { audit } from "../audit";
 
 const MAX_OTP_ATTEMPTS = 5;
@@ -34,23 +37,48 @@ function unsign(token: string): string | null {
   return value;
 }
 
-// Step 1: password check. On success returns a pending-login id; the OTP is
-// delivered out of band (SMS/email in production; console + dev response here).
-export async function startLogin(loginSubject: string, password: string): Promise<{ pendingId: string; devOtp?: string } | null> {
+type OtpChallenge = { pendingId: string; devOtp?: string };
+
+// Issues a one-time code for the user. Delivered out of band in production
+// (SMS/email — not wired yet); shown in the response and console in development.
+async function issueOtp(userId: string, loginSubject: string): Promise<OtpChallenge> {
+  const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const pendingId = newId();
+  await replacePendingLogin({ id: pendingId, userId, otpHash: sha256(otp), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[dev] OTP for ${loginSubject}: ${otp}`);
+    return { pendingId, devOtp: otp };
+  }
+  return { pendingId };
+}
+
+// Step 1: password check. On success returns a pending-login id for the OTP step.
+export async function startLogin(loginSubject: string, password: string): Promise<OtpChallenge | null> {
   const user = await findUserByLogin(loginSubject);
   if (!user || user.status !== "active" || !verifyPassword(password, user.passwordHash)) {
     await audit({ actorType: "anonymous", actorId: null, action: "login.password", targetType: "user", targetId: null, outcome: "denied" });
     return null;
   }
-  const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const pendingId = newId();
-  await replacePendingLogin({ id: pendingId, userId: user.id, otpHash: sha256(otp), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
   await audit({ actorType: "user", actorId: user.id, action: "login.password", targetType: "user", targetId: user.id, outcome: "success" });
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[dev] OTP for ${user.loginSubject}: ${otp}`);
-    return { pendingId, devOtp: otp };
+  return issueOtp(user.id, user.loginSubject);
+}
+
+// Investor self-signup. Creates an unverified account and sends a code to the
+// email; the account becomes active when that code is entered (completeLogin).
+export async function startSignup(input: SignupInput): Promise<{ ok: true; challenge: OtpChallenge } | { ok: false; reason: "EMAIL_TAKEN" }> {
+  const created = await upsertPendingInvestor({
+    id: newId(),
+    email: input.email,
+    displayName: input.name,
+    mobile: input.mobile,
+    passwordHash: hashPassword(input.password),
+  });
+  if (!created) {
+    await audit({ actorType: "anonymous", actorId: null, action: "signup.start", targetType: "user", targetId: null, outcome: "denied" });
+    return { ok: false, reason: "EMAIL_TAKEN" };
   }
-  return { pendingId };
+  await audit({ actorType: "user", actorId: created.userId, action: "signup.start", targetType: "user", targetId: created.userId, outcome: "success" });
+  return { ok: true, challenge: await issueOtp(created.userId, input.email) };
 }
 
 // Step 2: OTP check. Creates the session and sets the cookie.
@@ -63,7 +91,11 @@ export async function completeLogin(pendingId: string, otp: string): Promise<Use
     return null;
   }
   await deletePendingLogin(pendingId);
-  const user = await getUser(pending.userId);
+  let user = await getUser(pending.userId);
+  if (user?.status === "pending_verification" && (await activatePendingUser(user.id))) {
+    await audit({ actorType: "user", actorId: user.id, action: "signup.verify", targetType: "user", targetId: user.id, outcome: "success" });
+    user = { ...user, status: "active" };
+  }
   if (!user || user.status !== "active") return null;
   const sessionId = newId();
   await createSession(sessionId, user.id);

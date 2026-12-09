@@ -5,10 +5,12 @@ import SupportForm from "./SupportForm";
 
 export const metadata = { title: "Support" };
 
-export default async function Support() {
+export default async function Support({ searchParams }: { searchParams: Promise<{ topic?: string | string[] }> }) {
   const { user } = await requireUser("investor");
   const cases = await listSupportCases(user.id);
   const label = (id: string) => SUPPORT_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+  const { topic } = await searchParams;
+  const initial = SUPPORT_CATEGORIES.find((c) => c.id === topic);
 
   return (
     <>
@@ -19,7 +21,15 @@ export default async function Support() {
       <div className="grid grid-2" style={{ alignItems: "start" }}>
         <div className="card">
           <h3>New request</h3>
-          <SupportForm categories={SUPPORT_CATEGORIES} />
+          <SupportForm
+            categories={SUPPORT_CATEGORIES}
+            defaultCategory={initial?.id}
+            defaultDescription={
+              initial?.id === "account_linking"
+                ? "Please link my mutual fund folios to this login. Best time to call me: "
+                : undefined
+            }
+          />
         </div>
         <div className="card">
           <h3>Your requests</h3>

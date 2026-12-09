@@ -10,6 +10,7 @@ export const SUPPORT_CATEGORIES: { id: SupportCategory; label: string }[] = [
   { id: "sip_mandate", label: "SIP or mandate" },
   { id: "statement_request", label: "Statement request" },
   { id: "account_access", label: "Login or account access" },
+  { id: "account_linking", label: "Link my mutual fund folios" },
   { id: "other", label: "Something else" },
 ];
 
