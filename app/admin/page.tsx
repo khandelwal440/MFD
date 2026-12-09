@@ -1,5 +1,16 @@
 import { requireUser } from "@/lib/auth/guard";
-import { countFailedSyncsSince, lastJob, listAllAccounts, listAudit, listLeads, listSupportCases, listSyncJobs, listUserNames } from "@/lib/db/repo";
+import Link from "next/link";
+import {
+  countFailedSyncsSince,
+  lastJob,
+  listAllAccounts,
+  listAudit,
+  listInvestorsForAdmin,
+  listLeads,
+  listSupportCases,
+  listSyncJobs,
+  listUserNames,
+} from "@/lib/db/repo";
 import { getDb } from "@/lib/db/client";
 import { listProviders } from "@/lib/providers/registry";
 import { mockControls } from "@/lib/providers/mock";
@@ -14,7 +25,7 @@ export const metadata = { title: "Operations" };
 export default async function AdminHome() {
   const { user } = await requireUser("admin");
   await audit({ actorType: "admin", actorId: user.id, action: "admin.view.dashboard", targetType: null, targetId: null, outcome: "success" });
-  const [accounts, names, jobs, cases, leads, events, failed24h, db] = await Promise.all([
+  const [accounts, names, jobs, cases, leads, events, failed24h, db, investors] = await Promise.all([
     listAllAccounts(),
     listUserNames(),
     listSyncJobs(15),
@@ -23,8 +34,10 @@ export default async function AdminHome() {
     listAudit(25),
     countFailedSyncsSince(new Date(Date.now() - 86_400_000)),
     getDb(),
+    listInvestorsForAdmin(),
   ]);
   const userName = (id: string) => names.get(id) ?? "—";
+  const awaitingLink = investors.filter((i) => i.status === "active" && !i.accounts.some((a) => a.status === "verified")).length;
   const accountJobs = new Map(
     await Promise.all(accounts.map(async (a) => [a.id, { ok: await lastJob(a.id, "success"), latest: await lastJob(a.id) }] as const)),
   );
@@ -39,8 +52,13 @@ export default async function AdminHome() {
       <div className="grid grid-4">
         <div className="card stat">
           <div className="label">Linked accounts</div>
-          <div className="value">{accounts.length}</div>
+          <div className="value">{accounts.filter((a) => a.status === "verified").length}</div>
         </div>
+        <Link href="/admin/investors" className="card stat" style={{ color: "inherit" }}>
+          <div className="label">Awaiting folio link</div>
+          <div className={`value ${awaitingLink ? "neg" : ""}`}>{awaitingLink}</div>
+          <div className="sub muted">Open Investors →</div>
+        </Link>
         <div className="card stat">
           <div className="label">Open cases</div>
           <div className="value">{cases.filter((c) => c.status !== "resolved").length}</div>

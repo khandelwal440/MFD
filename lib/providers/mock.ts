@@ -76,7 +76,18 @@ const PLANS: Record<string, Plan> = {
       { code: "SCH-MID", type: "SWITCH_IN", amount: 50000, date: "2025-01-15" },
     ],
   },
+  // Not linked to any seeded login: available for testing the admin folio-linking flow.
+  "MOCK-INV-3003": {
+    folio: "3054321098",
+    sips: [{ mandate: "MDT-3003-A", code: "SCH-N50", amount: 4000, day: 20, start: "2024-07-20", status: "ACTIVE" }],
+    lumps: [
+      { code: "SCH-BAF", type: "PURCHASE", amount: 75000, date: "2024-09-02" },
+      { code: "SCH-SDF", type: "PURCHASE", amount: 40000, date: "2025-06-18" },
+    ],
+  },
 };
+
+export const MOCK_INVESTOR_REFS = Object.keys(PLANS);
 
 function buildTransactions(ref: string, today: string): ProviderTransaction[] {
   const plan = PLANS[ref];

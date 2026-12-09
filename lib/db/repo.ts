@@ -137,6 +137,88 @@ export async function listAllAccounts(): Promise<InvestorAccount[]> {
   return (await q(`SELECT * FROM investor_accounts ORDER BY id`)).map(toAccount);
 }
 
+export async function getAccount(id: string): Promise<InvestorAccount | null> {
+  const [r] = await q(`SELECT * FROM investor_accounts WHERE id = $1`, [id]);
+  return r ? toAccount(r) : null;
+}
+
+export interface AdminInvestorRow {
+  id: string;
+  displayName: string;
+  email: string;
+  mobile: string | null;
+  status: User["status"];
+  createdAt: string;
+  accounts: InvestorAccount[];
+  openLinkRequests: number;
+}
+
+// Every investor login with its folio links, newest first. Admin-only view.
+export async function listInvestorsForAdmin(): Promise<AdminInvestorRow[]> {
+  const [users, accounts, requests] = await Promise.all([
+    q(`SELECT id, display_name, login_subject, mobile, status, created_at FROM users WHERE role = 'investor' ORDER BY created_at DESC`),
+    q(`SELECT * FROM investor_accounts ORDER BY provider, provider_investor_ref`),
+    q<{ user_id: string; n: number }>(
+      `SELECT user_id, count(*)::int AS n FROM support_cases WHERE category = 'account_linking' AND status <> 'resolved' GROUP BY user_id`,
+    ),
+  ]);
+  const byUser = new Map<string, InvestorAccount[]>();
+  for (const a of accounts.map(toAccount)) byUser.set(a.userId, [...(byUser.get(a.userId) ?? []), a]);
+  const reqs = new Map(requests.map((r) => [r.user_id, r.n]));
+  return users.map((r) => ({
+    id: r.id as string,
+    displayName: r.display_name as string,
+    email: r.login_subject as string,
+    mobile: (r.mobile as string | null) ?? null,
+    status: r.status as User["status"],
+    createdAt: iso(r.created_at),
+    accounts: byUser.get(r.id as string) ?? [],
+    openLinkRequests: reqs.get(r.id as string) ?? 0,
+  }));
+}
+
+// Links a provider investor record to a login. A record can belong to only one
+// login; re-linking one this login previously had revoked restores it.
+export async function linkInvestorAccount(a: {
+  id: string;
+  userId: string;
+  provider: InvestorAccount["provider"];
+  providerInvestorRef: string;
+}): Promise<{ ok: true; account: InvestorAccount } | { ok: false; reason: "LINKED_ELSEWHERE" | "ALREADY_LINKED" }> {
+  return (await getDb()).tx(async (t) => {
+    const [existing] = await t.query<Row>(`SELECT * FROM investor_accounts WHERE provider = $1 AND provider_investor_ref = $2 FOR UPDATE`, [
+      a.provider,
+      a.providerInvestorRef,
+    ]);
+    if (existing) {
+      if (existing.user_id !== a.userId) return { ok: false, reason: "LINKED_ELSEWHERE" } as const;
+      if (existing.status === "verified") return { ok: false, reason: "ALREADY_LINKED" } as const;
+      const [r] = await t.query<Row>(`UPDATE investor_accounts SET status = 'verified', verified_at = now() WHERE id = $1 RETURNING *`, [existing.id]);
+      return { ok: true, account: toAccount(r) } as const;
+    }
+    const [r] = await t.query<Row>(
+      `INSERT INTO investor_accounts (id, user_id, provider, provider_investor_ref, verified_at, status)
+       VALUES ($1, $2, $3, $4, now(), 'verified') RETURNING *`,
+      [a.id, a.userId, a.provider, a.providerInvestorRef],
+    );
+    return { ok: true, account: toAccount(r) } as const;
+  });
+}
+
+// Removes portal access to a provider record; synced data stays for audit.
+export async function revokeInvestorAccount(id: string): Promise<boolean> {
+  const rows = await q(`UPDATE investor_accounts SET status = 'revoked' WHERE id = $1 AND status <> 'revoked' RETURNING id`, [id]);
+  return rows.length > 0;
+}
+
+export async function resolveLinkingRequests(userId: string): Promise<number> {
+  const rows = await q(
+    `UPDATE support_cases SET status = 'resolved' WHERE user_id = $1 AND category = 'account_linking' AND status <> 'resolved' RETURNING id`,
+    [userId],
+  );
+  return rows.length;
+}
+
 export async function hasActiveConsent(userId: string, purpose: string): Promise<boolean> {
   const rows = await q(`SELECT 1 FROM consents WHERE user_id = $1 AND purpose = $2 AND withdrawn_at IS NULL LIMIT 1`, [userId, purpose]);
   return rows.length > 0;

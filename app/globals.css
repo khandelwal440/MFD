@@ -162,7 +162,7 @@ tbody tr:hover { background: #fafbfd; }
 .scheme { font-weight: 600; }
 .scheme small { display: block; color: var(--muted); font-weight: 400; }
 
-.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; }
+.pill { display: inline-block; white-space: nowrap; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; }
 .pill.SUCCESS, .pill.ACTIVE, .pill.success, .pill.fresh, .pill.resolved { background: var(--good-bg); color: var(--good); }
 .pill.PENDING, .pill.PAUSED, .pill.running, .pill.stale, .pill.in_progress, .pill.open { background: var(--warn-bg); color: var(--warn); }
 .pill.FAILED, .pill.REJECTED, .pill.CANCELLED, .pill.failed, .pill.unavailable, .pill.denied, .pill.failure { background: var(--bad-bg); color: var(--bad); }
@@ -214,4 +214,9 @@ tbody tr:hover { background: #fafbfd; }
 .muted { color: var(--muted); }
 .mt { margin-top: 20px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.link-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.link-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; }
+.link-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.link-form select { width: auto; max-width: 230px; }
+.link-form input { width: 170px; }
 .empty { text-align: center; color: var(--muted); padding: 30px; }

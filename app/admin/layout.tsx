@@ -16,7 +16,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span className="logo-mark">{BRAND_NAME.charAt(0)}</span>
           Operations
         </a>
-        <NavLinks links={[{ href: "/admin", label: "Health & cases", icon: "◎" }]} />
+        <NavLinks
+          links={[
+            { href: "/admin", label: "Health & cases", icon: "◎" },
+            { href: "/admin/investors", label: "Investors", icon: "☺" },
+          ]}
+        />
         <div className="side-foot">Admin access is audited. No investor holdings are shown here.</div>
       </aside>
       <div className="portal-main">

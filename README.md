@@ -65,6 +65,21 @@ Other rules:
 
 Code: `lib/auth/signup.ts` (validation), `startSignup` in `lib/auth/session.ts`, `app/api/auth/signup`, `app/(public)/signup`, and migration `002_investor_signup`.
 
+### Linking folios (admin)
+
+**Admin → Investors** (`/admin/investors`) lists every investor login, with investors waiting for a link at the top. To link one:
+
+1. Confirm who they are outside the portal: PAN and folio details, by phone or email.
+2. Choose the provider and enter the investor's reference.
+3. The app checks that reference with the provider. It refuses references the provider doesn't know, references already linked to another login, providers awaiting approval, and investors whose email isn't verified.
+4. It then links the record, syncs the portfolio straight away, and closes the investor's open linking requests.
+
+**Unlink** removes portal access but keeps the synced data for audit. Linking the same record to the same investor again restores it. Every attempt, allowed or refused, is written to the audit trail.
+
+The home page's "Awaiting folio link" count links to this screen. In development, the sample provider offers `MOCK-INV-3003` as an unlinked test record.
+
+Code: `lib/services/linking.ts`, `app/api/admin/accounts`, `app/admin/investors`.
+
 ### AI assistant
 
 - Set `ANTHROPIC_API_KEY` in `.env.local` to use Claude (`claude-opus-5-5` by default, override with `AI_MODEL`). The server runs the tool-calling loop, with server-side refusal fallback enabled.
